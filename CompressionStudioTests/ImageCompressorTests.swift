@@ -1,0 +1,127 @@
+import XCTest
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+@testable import CompressionStudio
+
+final class ImageCompressorTests: XCTestCase {
+    private var tempDir: URL!
+
+    override func setUpWithError() throws {
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CompressionStudioTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let tempDir, FileManager.default.fileExists(atPath: tempDir.path) {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
+
+    private func createSyntheticJPEG(width: Int, height: Int, includeGPS: Bool, includeEXIF: Bool) throws -> URL {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            XCTFail("Failed to allocate CGContext")
+            throw ImageCompressionError.invalidSource
+        }
+
+        context.setFillColor(red: 0.15, green: 0.45, blue: 0.85, alpha: 1.0)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(red: 0.95, green: 0.75, blue: 0.25, alpha: 1.0)
+        context.fill(CGRect(x: 40, y: 40, width: width / 2, height: height / 2))
+
+        guard let cgImage = context.makeImage() else {
+            throw ImageCompressionError.invalidSource
+        }
+
+        let sourceURL = tempDir.appendingPathComponent("sample.jpg")
+        guard let dest = CGImageDestinationCreateWithURL(
+            sourceURL as CFURL,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw ImageCompressionError.failedToCreateDestination
+        }
+
+        var props: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: 0.95
+        ]
+        if includeEXIF {
+            props[kCGImagePropertyExifDictionary] = [
+                kCGImagePropertyExifUserComment: "CompressionStudioTest"
+            ]
+        }
+        if includeGPS {
+            props[kCGImagePropertyGPSDictionary] = [
+                kCGImagePropertyGPSLatitude: 22.3193,
+                kCGImagePropertyGPSLongitude: 114.1694
+            ]
+        }
+
+        CGImageDestinationAddImage(dest, cgImage, props as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return sourceURL
+    }
+
+    func testResizeAndFormatCompression() throws {
+        let srcURL = try createSyntheticJPEG(width: 1200, height: 800, includeGPS: true, includeEXIF: true)
+        let outDir = tempDir.appendingPathComponent("out", isDirectory: true)
+
+        // JPEG maxEdge 600 -> 600x400
+        var jpegSettings = ImagePreset.webLight.makeSettings()
+        jpegSettings.format = .jpeg
+        jpegSettings.resizeMode = .maxEdge
+        jpegSettings.maxEdgePixels = 600
+        jpegSettings.quality = 0.7
+        let jpegOut = try ImageCompressor.compressSynchronously(sourceURL: srcURL, outputDirectory: outDir, settings: jpegSettings)
+        let jpegMeta = try MediaInspector.inspectImage(at: jpegOut)
+        XCTAssertEqual(jpegMeta.width, 600)
+        XCTAssertEqual(jpegMeta.height, 400)
+        XCTAssertGreaterThan(jpegMeta.fileSize, 0)
+
+        // PNG lossless
+        var pngSettings = ImagePreset.losslessPNG.makeSettings()
+        pngSettings.resizeMode = .percentage
+        pngSettings.scalePercentage = 0.5
+        let pngOut = try ImageCompressor.compressSynchronously(sourceURL: srcURL, outputDirectory: outDir, settings: pngSettings)
+        let pngMeta = try MediaInspector.inspectImage(at: pngOut)
+        XCTAssertEqual(pngMeta.width, 600)
+        XCTAssertEqual(pngMeta.height, 400)
+
+        // HEIC
+        let heicSettings = ImagePreset.heicBalanced.makeSettings()
+        let heicOut = try ImageCompressor.compressSynchronously(sourceURL: srcURL, outputDirectory: outDir, settings: heicSettings)
+        let heicMeta = try MediaInspector.inspectImage(at: heicOut)
+        XCTAssertEqual(heicMeta.width, 1200)
+        XCTAssertEqual(heicMeta.height, 800)
+    }
+
+    func testMetadataStrippingPolicies() throws {
+        let srcURL = try createSyntheticJPEG(width: 800, height: 600, includeGPS: true, includeEXIF: true)
+        let outDir = tempDir.appendingPathComponent("privacy", isDirectory: true)
+
+        var stripGPSSettings = ImagePreset.universalJPEG.makeSettings()
+        stripGPSSettings.metadataPolicy = .stripGPS
+        let noGPSOut = try ImageCompressor.compressSynchronously(sourceURL: srcURL, outputDirectory: outDir, settings: stripGPSSettings)
+        let noGPSMeta = try MediaInspector.inspectImage(at: noGPSOut)
+        XCTAssertFalse(noGPSMeta.hasGPS)
+        XCTAssertTrue(noGPSMeta.hasEXIF)
+
+        var stripAllSettings = ImagePreset.universalJPEG.makeSettings()
+        stripAllSettings.metadataPolicy = .stripAll
+        let cleanOut = try ImageCompressor.compressSynchronously(sourceURL: srcURL, outputDirectory: outDir, settings: stripAllSettings)
+        let cleanMeta = try MediaInspector.inspectImage(at: cleanOut)
+        XCTAssertFalse(cleanMeta.hasGPS)
+        XCTAssertFalse(cleanMeta.hasEXIF)
+    }
+}

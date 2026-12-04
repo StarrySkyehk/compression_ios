@@ -1,0 +1,40 @@
+name: CompressionStudio
+options:
+  bundleIdPrefix: com.starryskyehk
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "AccentColor"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  CompressionStudio:
+    type: application
+    platform: iOS
+    sources:
+      - path: CompressionStudio
+    info:
+      path: CompressionStudio/Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.starryskyehk.compressionstudio
+        PRODUCT_NAME: CompressionStudio
+        GENERATE_INFOPLIST_FILE: "NO"
+        SUPPORTS_MACCATALYST: "NO"
+  CompressionStudioTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: CompressionStudioTests
+    dependencies:
+      - target: CompressionStudio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.starryskyehk.compressionstudio.tests
+        GENERATE_INFOPLIST_FILE: "YES"
