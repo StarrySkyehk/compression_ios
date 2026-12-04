@@ -6,6 +6,11 @@ struct ShareableURL: Identifiable {
     let url: URL
 }
 
+struct ShareableBatch: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+}
+
 struct ActivityShareSheet: UIViewControllerRepresentable {
     let activityItems: [Any]
 

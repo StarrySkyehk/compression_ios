@@ -11,12 +11,21 @@ struct ImageCompressionOutcome: Identifiable, Sendable {
 
 struct ImageResultSheet: View {
     let outcomes: [ImageCompressionOutcome]
+    let initialSaveStatus: String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var selectedOutcomeID: UUID?
+    @State private var selectedIDs: Set<UUID>
     @State private var saveStatusMessage: String?
     @State private var isSavingAll = false
-    @State private var shareItem: ShareableURL?
+    @State private var shareBatch: ShareableBatch?
+
+    init(outcomes: [ImageCompressionOutcome], initialSaveStatus: String? = nil) {
+        self.outcomes = outcomes
+        self.initialSaveStatus = initialSaveStatus
+        self._selectedIDs = State(initialValue: Set(outcomes.map(\.id)))
+        self._saveStatusMessage = State(initialValue: initialSaveStatus)
+    }
 
     private var activeOutcome: ImageCompressionOutcome? {
         if let selectedOutcomeID {
@@ -31,6 +40,14 @@ struct ImageResultSheet: View {
 
     private var totalCompressed: Int64 {
         outcomes.reduce(0) { $0 + $1.compressedBytes }
+    }
+
+    private var allSelected: Bool {
+        !outcomes.isEmpty && selectedIDs.count == outcomes.count
+    }
+
+    private var selectedURLs: [URL] {
+        outcomes.filter { selectedIDs.contains($0.id) }.map(\.compressedURL)
     }
 
     var body: some View {
@@ -77,59 +94,92 @@ struct ImageResultSheet: View {
 
                     HStack(spacing: 12) {
                         Button {
-                            Task { await saveAllToPhotos() }
+                            Task { await saveSelectedToPhotos() }
                         } label: {
-                            Label(isSavingAll ? "保存中…" : "全部保存到相册", systemImage: "square.and.arrow.down.on.square.fill")
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
+                            Label(
+                                isSavingAll ? "保存中…" : "批量导出到相册 (\(selectedIDs.count) 张)",
+                                systemImage: "square.and.arrow.down.on.square.fill"
+                            )
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.cyan)
-                        .disabled(isSavingAll)
+                        .disabled(selectedIDs.isEmpty || isSavingAll)
 
-                        if let active = activeOutcome {
-                            Button {
-                                shareItem = ShareableURL(url: active.compressedURL)
-                            } label: {
-                                Label("分享当前", systemImage: "square.and.arrow.up")
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
+                        Button {
+                            let urls = selectedURLs
+                            if !urls.isEmpty {
+                                shareBatch = ShareableBatch(urls: urls)
                             }
-                            .buttonStyle(.bordered)
+                        } label: {
+                            Label("批量分享", systemImage: "square.and.arrow.up")
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
                         }
+                        .buttonStyle(.bordered)
+                        .disabled(selectedIDs.isEmpty)
                     }
 
                     GlassCard {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("输出明细 (点击切换对比)")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                            HStack {
+                                Text("输出明细 (勾选导出 / 点击对比)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(allSelected ? "取消全选" : "全选") {
+                                    if allSelected {
+                                        selectedIDs.removeAll()
+                                    } else {
+                                        selectedIDs = Set(outcomes.map(\.id))
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.cyan)
+                            }
 
                             ForEach(outcomes) { item in
-                                Button {
-                                    selectedOutcomeID = item.id
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.sourceName)
-                                                .font(.subheadline.weight(.medium))
-                                                .lineLimit(1)
-                                            Text("\(FormattingHelpers.formatBytes(item.originalBytes)) → \(FormattingHelpers.formatBytes(item.compressedBytes))")
-                                                .font(.caption.monospacedDigit())
-                                                .foregroundStyle(.secondary)
+                                HStack(spacing: 10) {
+                                    Button {
+                                        if selectedIDs.contains(item.id) {
+                                            selectedIDs.remove(item.id)
+                                        } else {
+                                            selectedIDs.insert(item.id)
                                         }
-                                        Spacer()
-                                        Text(FormattingHelpers.savingsSummary(original: item.originalBytes, compressed: item.compressedBytes))
-                                            .font(.caption.bold())
-                                            .foregroundStyle(.green)
-                                        if activeOutcome?.id == item.id {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(.cyan)
-                                        }
+                                    } label: {
+                                        Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3)
+                                            .foregroundStyle(selectedIDs.contains(item.id) ? .cyan : .secondary)
                                     }
-                                    .padding(.vertical, 6)
+                                    .buttonStyle(.plain)
+
+                                    Button {
+                                        selectedOutcomeID = item.id
+                                    } label: {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(item.sourceName)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .lineLimit(1)
+                                                Text("\(FormattingHelpers.formatBytes(item.originalBytes)) → \(FormattingHelpers.formatBytes(item.compressedBytes))")
+                                                    .font(.caption.monospacedDigit())
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                            Text(FormattingHelpers.savingsSummary(original: item.originalBytes, compressed: item.compressedBytes))
+                                                .font(.caption.bold())
+                                                .foregroundStyle(.green)
+                                            if activeOutcome?.id == item.id {
+                                                Image(systemName: "eye.circle.fill")
+                                                    .foregroundStyle(.cyan)
+                                            }
+                                        }
+                                        .padding(.vertical, 6)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
 
                                 if item.id != outcomes.last?.id {
                                     Divider()
@@ -148,25 +198,22 @@ struct ImageResultSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .sheet(item: $shareItem) { item in
-                ActivityShareSheet(activityItems: [item.url])
+            .sheet(item: $shareBatch) { batch in
+                ActivityShareSheet(activityItems: batch.urls)
             }
         }
     }
 
-    private func saveAllToPhotos() async {
+    private func saveSelectedToPhotos() async {
+        let urls = selectedURLs
+        guard !urls.isEmpty else { return }
         isSavingAll = true
         defer { isSavingAll = false }
-        var savedCount = 0
-        for item in outcomes {
-            do {
-                try await PhotoLibrarySaver.saveImage(at: item.compressedURL)
-                savedCount += 1
-            } catch {
-                saveStatusMessage = error.localizedDescription
-                return
-            }
+        do {
+            let savedCount = try await PhotoLibrarySaver.saveImages(at: urls)
+            saveStatusMessage = "已批量导出 \(savedCount) 张图片到系统相册"
+        } catch {
+            saveStatusMessage = error.localizedDescription
         }
-        saveStatusMessage = "已保存 \(savedCount) 张图片到系统相册"
     }
 }

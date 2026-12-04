@@ -6,6 +6,13 @@ struct QueueView: View {
     @State private var previewJob: CompressionJob?
     @State private var shareItem: ShareableURL?
     @State private var toastMessage: String?
+    @State private var isSelectingBatch = false
+    @State private var selectedJobIDs: Set<UUID> = []
+    @State private var isBatchSaving = false
+
+    private var completedExportableJobs: [CompressionJob] {
+        queueManager.finishedJobs.filter { $0.status == .completed && $0.outputURL != nil }
+    }
 
     var body: some View {
         NavigationStack {
@@ -26,10 +33,33 @@ struct QueueView: View {
                         }
 
                         if !queueManager.finishedJobs.isEmpty {
-                            HStack {
+                            HStack(spacing: 10) {
                                 sectionTitle("已完成 / 已结束 (\(queueManager.finishedJobs.count))")
                                 Spacer()
+                                if !completedExportableJobs.isEmpty {
+                                    Button(isBatchSaving ? "导出中…" : "全部存相册(\(completedExportableJobs.count))") {
+                                        Task { await saveBatchJobsToPhotos(completedExportableJobs) }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.cyan)
+                                    .disabled(isBatchSaving)
+
+                                    Button(isSelectingBatch ? "取消多选" : "多选") {
+                                        withAnimation {
+                                            isSelectingBatch.toggle()
+                                            if isSelectingBatch {
+                                                selectedJobIDs = Set(completedExportableJobs.map(\.id))
+                                            } else {
+                                                selectedJobIDs.removeAll()
+                                            }
+                                        }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                }
                                 Button("清空记录") {
+                                    isSelectingBatch = false
+                                    selectedJobIDs.removeAll()
                                     queueManager.clearFinished()
                                 }
                                 .font(.caption.weight(.semibold))
@@ -42,9 +72,15 @@ struct QueueView: View {
                     }
                 }
                 .padding(16)
+                .padding(.bottom, isSelectingBatch ? 80 : 16)
             }
             .background(AmbientGlassBackground())
             .navigationTitle("压缩队列")
+            .safeAreaInset(edge: .bottom) {
+                if isSelectingBatch && !completedExportableJobs.isEmpty {
+                    batchActionBar
+                }
+            }
             .overlay(alignment: .top) {
                 if let toastMessage {
                     Text(toastMessage)
@@ -142,6 +178,20 @@ struct QueueView: View {
         GlassCard(cornerRadius: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
+                    if isSelectingBatch && job.status == .completed && job.outputURL != nil {
+                        Button {
+                            if selectedJobIDs.contains(job.id) {
+                                selectedJobIDs.remove(job.id)
+                            } else {
+                                selectedJobIDs.insert(job.id)
+                            }
+                        } label: {
+                            Image(systemName: selectedJobIDs.contains(job.id) ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(selectedJobIDs.contains(job.id) ? .cyan : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     Image(systemName: job.kind == .video ? "film" : "photo")
                         .foregroundStyle(.cyan)
                     VStack(alignment: .leading, spacing: 2) {
@@ -247,6 +297,63 @@ struct QueueView: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
+    }
+
+    private var batchActionBar: some View {
+        let allSelected = selectedJobIDs.count == completedExportableJobs.count && !completedExportableJobs.isEmpty
+        return GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                Button {
+                    if allSelected {
+                        selectedJobIDs.removeAll()
+                    } else {
+                        selectedJobIDs = Set(completedExportableJobs.map(\.id))
+                    }
+                } label: {
+                    Text(allSelected ? "取消全选" : "全选")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                }
+
+                Button {
+                    let targets = completedExportableJobs.filter { selectedJobIDs.contains($0.id) }
+                    Task { await saveBatchJobsToPhotos(targets) }
+                } label: {
+                    Label(
+                        isBatchSaving ? "导出中…" : "批量导出到相册 (\(selectedJobIDs.count))",
+                        systemImage: "square.and.arrow.down.on.square.fill"
+                    )
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .glassEffect(.regular.tint(.cyan).interactive(), in: .capsule)
+                }
+                .disabled(selectedJobIDs.isEmpty || isBatchSaving)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+
+    private func saveBatchJobsToPhotos(_ jobs: [CompressionJob]) async {
+        let items: [(kind: MediaKind, url: URL)] = jobs.compactMap { job in
+            guard let url = job.outputURL else { return nil }
+            return (job.kind, url)
+        }
+        guard !items.isEmpty else { return }
+        isBatchSaving = true
+        defer { isBatchSaving = false }
+        do {
+            let count = try await PhotoLibrarySaver.saveMediaBatch(items)
+            isSelectingBatch = false
+            selectedJobIDs.removeAll()
+            showToast("已批量保存 \(count) 项到系统相册")
+        } catch {
+            showToast(error.localizedDescription)
+        }
     }
 
     private func saveJobToPhotos(kind: MediaKind, url: URL) async {

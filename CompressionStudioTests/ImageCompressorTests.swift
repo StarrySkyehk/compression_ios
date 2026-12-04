@@ -129,6 +129,22 @@ final class ImageCompressorTests: XCTestCase {
         XCTAssertNil(cleanExif[kCGImagePropertyExifUserComment as String])
     }
 
+    func testPhotoLibrarySaverChunking() {
+        XCTAssertTrue(PhotoLibrarySaver.chunked([Int](), size: 20).isEmpty)
+        XCTAssertTrue(PhotoLibrarySaver.chunked([1, 2, 3], size: 0).isEmpty)
+
+        let exact = Array(1...40)
+        let exactChunks = PhotoLibrarySaver.chunked(exact, size: 20)
+        XCTAssertEqual(exactChunks.count, 2)
+        XCTAssertEqual(exactChunks.map(\.count), [20, 20])
+
+        let fifty = Array(1...50)
+        let chunks = PhotoLibrarySaver.chunked(fifty, size: 20)
+        XCTAssertEqual(chunks.count, 3)
+        XCTAssertEqual(chunks.map(\.count), [20, 20, 10])
+        XCTAssertEqual(chunks.flatMap { $0 }, fifty)
+    }
+
     private func readExifDictionary(at url: URL) -> [String: Any] {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],

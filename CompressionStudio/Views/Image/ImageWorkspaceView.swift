@@ -23,10 +23,12 @@ struct ImageWorkspaceView: View {
 
     @State private var resultBundle: ResultBundle?
     @State private var toastMessage: String?
+    @AppStorage("imageAutoSaveToPhotos") private var autoSaveToPhotos: Bool = false
 
     struct ResultBundle: Identifiable {
         let id = UUID()
         let outcomes: [ImageCompressionOutcome]
+        let initialSaveStatus: String?
     }
 
     private var totalSelectedBytes: Int64 {
@@ -85,7 +87,10 @@ struct ImageWorkspaceView: View {
                 Task { await loadPickedPhotos(newItems) }
             }
             .sheet(item: $resultBundle) { bundle in
-                ImageResultSheet(outcomes: bundle.outcomes)
+                ImageResultSheet(
+                    outcomes: bundle.outcomes,
+                    initialSaveStatus: bundle.initialSaveStatus
+                )
             }
             .alert("提示", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -289,6 +294,19 @@ struct ImageWorkspaceView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+
+                Divider()
+
+                Toggle(isOn: $autoSaveToPhotos) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("压缩完成后自动保存到相册")
+                            .font(.subheadline.weight(.medium))
+                        Text("批量压缩结束后一键自动写入系统相册，无需逐张点击")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .tint(.cyan)
             }
         }
     }
@@ -468,9 +486,19 @@ struct ImageWorkspaceView: View {
                 }
             }
 
+            var initialStatus: String?
+            if autoSaveToPhotos && !outcomes.isEmpty {
+                do {
+                    let count = try await PhotoLibrarySaver.saveImages(at: outcomes.map(\.compressedURL))
+                    initialStatus = "已自动批量保存 \(count) 张图片到系统相册"
+                } catch {
+                    initialStatus = error.localizedDescription
+                }
+            }
+
             isCompressingBatch = false
             if !outcomes.isEmpty {
-                resultBundle = ResultBundle(outcomes: outcomes)
+                resultBundle = ResultBundle(outcomes: outcomes, initialSaveStatus: initialStatus)
             }
         }
     }
