@@ -126,14 +126,24 @@ enum ImageCompressor {
                 destProperties[kCGImageDestinationLossyCompressionQuality] = qualityValue
             }
             CGImageDestinationAddImage(destination, cgImage, destProperties as CFDictionary)
+        } else if settings.metadataPolicy == .stripGPS {
+            guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw ImageCompressionError.failedToCreateThumbnail
+            }
+            var destProperties = filteredMetadata(
+                from: sourceProperties,
+                policy: .stripGPS,
+                orientationAlreadyBaked: false
+            )
+            if settings.format.supportsLossyQuality {
+                destProperties[kCGImageDestinationLossyCompressionQuality] = qualityValue
+            }
+            CGImageDestinationAddImage(destination, cgImage, destProperties as CFDictionary)
         } else {
-            // Original dimensions with keepAll or stripGPS via direct source transcoding
+            // Original dimensions with keepAll via direct source transcoding
             var options: [CFString: Any] = [:]
             if settings.format.supportsLossyQuality {
                 options[kCGImageDestinationLossyCompressionQuality] = qualityValue
-            }
-            if settings.metadataPolicy == .stripGPS {
-                options[kCGImagePropertyGPSDictionary] = kCFNull
             }
             CGImageDestinationAddImageFromSource(destination, source, 0, options as CFDictionary)
         }
