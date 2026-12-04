@@ -186,7 +186,16 @@ enum MediaInspector {
             swap(&width, &height)
         }
 
-        let hasEXIF = properties[kCGImagePropertyExifDictionary] != nil
+        let structuralExifKeys: Set<String> = [
+            kCGImagePropertyExifColorSpace as String,
+            kCGImagePropertyExifPixelXDimension as String,
+            kCGImagePropertyExifPixelYDimension as String,
+            kCGImagePropertyExifVersion as String,
+            kCGImagePropertyExifFlashPixVersion as String,
+            kCGImagePropertyExifComponentsConfiguration as String
+        ]
+        let exifDict = (properties[kCGImagePropertyExifDictionary] as? [String: Any]) ?? [:]
+        let hasEXIF = exifDict.keys.contains { !structuralExifKeys.contains($0) }
         let hasGPS = properties[kCGImagePropertyGPSDictionary] != nil
         let colorSpace = properties[kCGImagePropertyColorModel] as? String ?? "RGB"
 

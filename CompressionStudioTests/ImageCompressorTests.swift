@@ -116,6 +116,8 @@ final class ImageCompressorTests: XCTestCase {
         let noGPSMeta = try MediaInspector.inspectImage(at: noGPSOut)
         XCTAssertFalse(noGPSMeta.hasGPS)
         XCTAssertTrue(noGPSMeta.hasEXIF)
+        let noGPSExif = readExifDictionary(at: noGPSOut)
+        XCTAssertEqual(noGPSExif[kCGImagePropertyExifUserComment as String] as? String, "CompressionStudioTest")
 
         var stripAllSettings = ImagePreset.universalJPEG.makeSettings()
         stripAllSettings.metadataPolicy = .stripAll
@@ -123,5 +125,16 @@ final class ImageCompressorTests: XCTestCase {
         let cleanMeta = try MediaInspector.inspectImage(at: cleanOut)
         XCTAssertFalse(cleanMeta.hasGPS)
         XCTAssertFalse(cleanMeta.hasEXIF)
+        let cleanExif = readExifDictionary(at: cleanOut)
+        XCTAssertNil(cleanExif[kCGImagePropertyExifUserComment as String])
+    }
+
+    private func readExifDictionary(at url: URL) -> [String: Any] {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let exif = props[kCGImagePropertyExifDictionary] as? [String: Any] else {
+            return [:]
+        }
+        return exif
     }
 }
