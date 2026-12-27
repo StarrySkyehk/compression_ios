@@ -63,33 +63,56 @@ jobs:
             AD_HOC_CODE_SIGNING_ALLOWED=NO \
             DEVELOPMENT_TEAM=""
 
+      - name: Read app version from project.yml
+        id: version
+        run: |
+          MARKETING_VERSION=$(grep -E '^\s*MARKETING_VERSION:' project.yml | head -n1 | sed -E 's/.*MARKETING_VERSION:\s*"?([^"]+)"?/\1/' | tr -d '[:space:]')
+          BUILD_NUMBER=$(grep -E '^\s*CURRENT_PROJECT_VERSION:' project.yml | head -n1 | sed -E 's/.*CURRENT_PROJECT_VERSION:\s*"?([^"]+)"?/\1/' | tr -d '[:space:]')
+          test -n "$MARKETING_VERSION"
+          test -n "$BUILD_NUMBER"
+          TAG="v${MARKETING_VERSION}"
+          IPA_NAME="CompressionStudio-${TAG}-iOS27-unsigned.ipa"
+          echo "version=${MARKETING_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Detected ${TAG} (Build ${BUILD_NUMBER}) -> ${IPA_NAME}"
+
       - name: Package IPA
         run: |
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/CompressionStudio.app"
+          IPA_NAME="${{ steps.version.outputs.ipa_name }}"
           test -d "$APP_PATH"
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
-          (cd build/ipa && zip -qry ../../CompressionStudio-iOS27-unsigned.ipa Payload)
-          test -s CompressionStudio-iOS27-unsigned.ipa
-          ls -lh CompressionStudio-iOS27-unsigned.ipa
-          unzip -l CompressionStudio-iOS27-unsigned.ipa | head -n 25
+          (cd build/ipa && zip -qry "../../${IPA_NAME}" Payload)
+          test -s "${IPA_NAME}"
+          ls -lh "${IPA_NAME}"
+          unzip -l "${IPA_NAME}" | head -n 25
 
       - name: Upload IPA workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CompressionStudio-iOS27-unsigned-ipa
-          path: CompressionStudio-iOS27-unsigned.ipa
+          name: CompressionStudio-${{ steps.version.outputs.tag }}-iOS27-unsigned-ipa
+          path: ${{ steps.version.outputs.ipa_name }}
           if-no-files-found: error
 
-      - name: Publish IPA to GitHub Release
+      - name: Publish versioned GitHub Release
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view latest-build >/dev/null 2>&1; then
-            gh release upload latest-build CompressionStudio-iOS27-unsigned.ipa --clobber
+          TAG="${{ steps.version.outputs.tag }}"
+          BUILD="${{ steps.version.outputs.build }}"
+          IPA_NAME="${{ steps.version.outputs.ipa_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; updating asset ${IPA_NAME}..."
+            gh release upload "$TAG" "$IPA_NAME" --clobber
           else
-            gh release create latest-build CompressionStudio-iOS27-unsigned.ipa \
-              --title "CompressionStudio iOS 27 Latest Build" \
-              --notes "Automated unsigned iOS 27 IPA build from commit ${GITHUB_SHA}."
+            COMMIT_SUBJECT=$(git log -1 --pretty=%s)
+            NOTES=$(printf "## 压影工坊 CompressionStudio %s (Build %s)\n\n- %s\n- 自动构建提交：\`%s\`\n- 文件：\`%s\`（未签名 iOS 27 IPA）" "$TAG" "$BUILD" "$COMMIT_SUBJECT" "${GITHUB_SHA::7}" "$IPA_NAME")
+            gh release create "$TAG" "$IPA_NAME" \
+              --title "压影工坊 ${TAG} (Build ${BUILD})" \
+              --notes "$NOTES" \
+              --latest
           fi
