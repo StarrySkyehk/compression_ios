@@ -2,7 +2,7 @@ import SwiftUI
 
 struct VideoParametersSection: View {
     @Binding var settings: VideoCompressionSettings
-    let metadata: VideoMetadata
+    let metadata: VideoMetadata?
 
     @State private var showAdvancedVideo = false
 
@@ -43,15 +43,21 @@ struct VideoParametersSection: View {
     }
 
     private var dimensionsAndFPSCard: some View {
-        let targetSize = settings.resolutionCap.targetSize(forDisplaySize: metadata.displaySize)
+        let targetSize = metadata.map { settings.resolutionCap.targetSize(forDisplaySize: $0.displaySize) }
         return GlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     sectionHeader("画面与帧率", icon: "aspectratio.fill", tint: .blue)
                     Spacer()
-                    Text("输出 \(Int(targetSize.width))×\(Int(targetSize.height))")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.cyan)
+                    if let targetSize {
+                        Text("输出 \(Int(targetSize.width))×\(Int(targetSize.height))")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.cyan)
+                    } else {
+                        Text("按各影片比例自适应")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.cyan)
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -178,23 +184,28 @@ struct VideoParametersSection: View {
     }
 
     private var audioCard: some View {
-        GlassCard {
+        let hasAudio = metadata?.hasAudio ?? true
+        return GlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     sectionHeader("音频轨道", icon: "waveform", tint: .mint)
                     Spacer()
-                    if !metadata.hasAudio {
+                    if let metadata, !metadata.hasAudio {
                         Text("源视频无音轨")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if metadata == nil {
+                        Text("仅对含音轨的视频生效")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 Toggle("保留并重编码音频 (AAC)", isOn: binding(\.audioEnabled))
-                    .disabled(!metadata.hasAudio)
+                    .disabled(!hasAudio)
                     .tint(.cyan)
 
-                if settings.audioEnabled && metadata.hasAudio {
+                if settings.audioEnabled && hasAudio {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("音频码率")
@@ -227,62 +238,67 @@ struct VideoParametersSection: View {
     }
 
     private var trimAndPrivacyCard: some View {
-        let total = max(0.5, metadata.duration)
-        let currentStart = settings.trimStartSeconds ?? 0.0
-        let currentEnd = settings.trimEndSeconds ?? total
-
-        return GlassCard {
+        GlassCard {
             VStack(alignment: .leading, spacing: 12) {
                 sectionHeader("剪辑范围与隐私", icon: "scissors", tint: .orange)
 
-                if total > 0.5 {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("开始: \(FormattingHelpers.formatDuration(currentStart))")
-                            Spacer()
-                            Text("片段时长: \(FormattingHelpers.formatDuration(max(0.1, currentEnd - currentStart)))")
-                                .foregroundStyle(.cyan)
-                            Spacer()
-                            Text("结束: \(FormattingHelpers.formatDuration(currentEnd))")
-                        }
-                        .font(.caption.monospacedDigit())
+                if let metadata {
+                    let total = max(0.5, metadata.duration)
+                    let currentStart = settings.trimStartSeconds ?? 0.0
+                    let currentEnd = settings.trimEndSeconds ?? total
+                    if total > 0.5 {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("开始: \(FormattingHelpers.formatDuration(currentStart))")
+                                Spacer()
+                                Text("片段时长: \(FormattingHelpers.formatDuration(max(0.1, currentEnd - currentStart)))")
+                                    .foregroundStyle(.cyan)
+                                Spacer()
+                                Text("结束: \(FormattingHelpers.formatDuration(currentEnd))")
+                            }
+                            .font(.caption.monospacedDigit())
 
-                        HStack(spacing: 12) {
-                            Text("起")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Slider(
-                                value: Binding(
-                                    get: { currentStart },
-                                    set: { newVal in
-                                        let clamped = min(newVal, max(0, currentEnd - 0.5))
-                                        settings.trimStartSeconds = clamped <= 0.05 ? nil : clamped
-                                        settings.preset = .custom
-                                    }
-                                ),
-                                in: 0...max(0.2, total - 0.5)
-                            )
-                            .tint(.orange)
-                        }
+                            HStack(spacing: 12) {
+                                Text("起")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Slider(
+                                    value: Binding(
+                                        get: { currentStart },
+                                        set: { newVal in
+                                            let clamped = min(newVal, max(0, currentEnd - 0.5))
+                                            settings.trimStartSeconds = clamped <= 0.05 ? nil : clamped
+                                            settings.preset = .custom
+                                        }
+                                    ),
+                                    in: 0...max(0.2, total - 0.5)
+                                )
+                                .tint(.orange)
+                            }
 
-                        HStack(spacing: 12) {
-                            Text("止")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Slider(
-                                value: Binding(
-                                    get: { currentEnd },
-                                    set: { newVal in
-                                        let clamped = max(newVal, min(total, currentStart + 0.5))
-                                        settings.trimEndSeconds = clamped >= (total - 0.05) ? nil : clamped
-                                        settings.preset = .custom
-                                    }
-                                ),
-                                in: 0.5...total
-                            )
-                            .tint(.orange)
+                            HStack(spacing: 12) {
+                                Text("止")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Slider(
+                                    value: Binding(
+                                        get: { currentEnd },
+                                        set: { newVal in
+                                            let clamped = max(newVal, min(total, currentStart + 0.5))
+                                            settings.trimEndSeconds = clamped >= (total - 0.05) ? nil : clamped
+                                            settings.preset = .custom
+                                        }
+                                    ),
+                                    in: 0.5...total
+                                )
+                                .tint(.orange)
+                            }
                         }
                     }
+                } else {
+                    Text("批量模式下自动保留各影片完整时长；仅选择单个影片时可裁剪片头片尾。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Divider()

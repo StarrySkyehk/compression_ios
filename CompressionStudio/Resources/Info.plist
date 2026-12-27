@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<true/>
+	<false/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将压缩后的图片和视频保存到您的相册</string>
 	<key>NSPhotoLibraryUsageDescription</key>

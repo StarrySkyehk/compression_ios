@@ -38,8 +38,53 @@ enum FileStaging {
         if FileManager.default.fileExists(atPath: dest.path) {
             try FileManager.default.removeItem(at: dest)
         }
-        try FileManager.default.copyItem(at: sourceURL, to: dest)
+
+        var coordinationError: NSError?
+        var copyError: Error?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(readingItemAt: sourceURL, options: [], error: &coordinationError) { coordinatedURL in
+            do {
+                try FileManager.default.copyItem(at: coordinatedURL, to: dest)
+            } catch {
+                copyError = error
+            }
+        }
+        if let copyError {
+            throw copyError
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
         return dest
+    }
+
+    /// Claims a file delivered by `UIDocumentPickerViewController(forOpeningContentTypes:asCopy: true)`.
+    /// Attempts an O(1) move on the same sandbox volume first, falling back to coordinated copy.
+    static func claimPickedFile(from sourceURL: URL, preferredExtension: String? = nil) throws -> URL {
+        let accessed = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let ext = preferredExtension ?? (sourceURL.pathExtension.isEmpty ? "dat" : sourceURL.pathExtension)
+        let baseName = sourceURL.deletingPathExtension().lastPathComponent
+        let sanitizedBase = baseName.isEmpty ? "media" : baseName
+        let folder = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let dest = folder.appendingPathComponent(sanitizedBase).appendingPathExtension(ext)
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try FileManager.default.removeItem(at: dest)
+        }
+
+        do {
+            try FileManager.default.moveItem(at: sourceURL, to: dest)
+            return dest
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            return try copyToStaging(from: sourceURL, preferredExtension: ext)
+        }
     }
 
     static func uniqueOutputURL(

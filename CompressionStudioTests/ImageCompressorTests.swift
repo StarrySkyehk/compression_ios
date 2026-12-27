@@ -145,6 +145,23 @@ final class ImageCompressorTests: XCTestCase {
         XCTAssertEqual(chunks.flatMap { $0 }, fifty)
     }
 
+    func testFileStagingClaimAndCopy() throws {
+        let srcCopy = tempDir.appendingPathComponent("picked_copy.txt")
+        try Data("hello-copy".utf8).write(to: srcCopy)
+        let copied = try FileStaging.copyToStaging(from: srcCopy)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: srcCopy.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copied.path))
+        XCTAssertEqual(try Data(contentsOf: copied), Data("hello-copy".utf8))
+        try? FileManager.default.removeItem(at: copied.deletingLastPathComponent())
+
+        let srcMove = tempDir.appendingPathComponent("picked_move.txt")
+        try Data("hello-move".utf8).write(to: srcMove)
+        let claimed = try FileStaging.claimPickedFile(from: srcMove)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: claimed.path))
+        XCTAssertEqual(try Data(contentsOf: claimed), Data("hello-move".utf8))
+        try? FileManager.default.removeItem(at: claimed.deletingLastPathComponent())
+    }
+
     private func readExifDictionary(at url: URL) -> [String: Any] {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],

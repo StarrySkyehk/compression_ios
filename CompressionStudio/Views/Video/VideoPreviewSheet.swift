@@ -7,6 +7,7 @@ struct VideoPreviewSheet: View {
     let compressedURL: URL
     let compressedBytes: Int64
     let summaryDescription: String
+    let initialSaveStatus: String?
 
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
@@ -14,6 +15,23 @@ struct VideoPreviewSheet: View {
     @State private var saveBanner: String?
     @State private var isSaving = false
     @State private var shareItem: ShareableURL?
+
+    init(
+        sourceName: String,
+        originalBytes: Int64,
+        compressedURL: URL,
+        compressedBytes: Int64,
+        summaryDescription: String,
+        initialSaveStatus: String? = nil
+    ) {
+        self.sourceName = sourceName
+        self.originalBytes = originalBytes
+        self.compressedURL = compressedURL
+        self.compressedBytes = compressedBytes
+        self.summaryDescription = summaryDescription
+        self.initialSaveStatus = initialSaveStatus
+        self._saveBanner = State(initialValue: initialSaveStatus)
+    }
 
     var body: some View {
         NavigationStack {

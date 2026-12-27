@@ -75,12 +75,19 @@ struct ImageWorkspaceView: View {
                         .padding(.top, 8)
                 }
             }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: [.image],
-                allowsMultipleSelection: true
-            ) { result in
-                handleFileImporter(result)
+            .sheet(isPresented: $showFileImporter) {
+                DocumentPickerSheet(
+                    contentTypes: MediaContentTypes.image,
+                    allowsMultipleSelection: true,
+                    onPick: { urls in
+                        showFileImporter = false
+                        handlePickedFiles(urls)
+                    },
+                    onCancel: {
+                        showFileImporter = false
+                    }
+                )
+                .ignoresSafeArea()
             }
             .onChange(of: selectedPhotoItems) { _, newItems in
                 guard !newItems.isEmpty else { return }
@@ -419,24 +426,25 @@ struct ImageWorkspaceView: View {
         selectedPhotoItems.removeAll()
     }
 
-    private func handleFileImporter(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            Task {
-                isLoadingImages = true
-                defer { isLoadingImages = false }
-                for url in urls {
-                    do {
-                        let staged = try FileStaging.copyToStaging(from: url)
-                        let meta = try MediaInspector.inspectImage(at: staged)
-                        loadedImages.append(meta)
-                    } catch {
-                        errorMessage = error.localizedDescription
-                    }
+    private func handlePickedFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        Task {
+            isLoadingImages = true
+            defer { isLoadingImages = false }
+            var imported: [ImageMetadata] = []
+            for url in urls {
+                do {
+                    let meta = try await Task.detached(priority: .userInitiated) {
+                        try MediaInspector.inspectImage(at: url)
+                    }.value
+                    imported.append(meta)
+                } catch {
+                    errorMessage = error.localizedDescription
                 }
             }
-        case .failure(let error):
-            errorMessage = error.localizedDescription
+            if !imported.isEmpty {
+                loadedImages.append(contentsOf: imported)
+            }
         }
     }
 

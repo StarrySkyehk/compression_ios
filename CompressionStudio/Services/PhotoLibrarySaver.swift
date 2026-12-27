@@ -68,6 +68,20 @@ enum PhotoLibrarySaver {
         }
     }
 
+    static func saveVideos(at urls: [URL]) async throws -> Int {
+        guard !urls.isEmpty else { return 0 }
+        try await ensureAuthorization()
+        for chunk in chunked(urls, size: 20) {
+            try await performChanges {
+                for url in chunk {
+                    let request = PHAssetCreationRequest.forAsset()
+                    request.addResource(with: .video, fileURL: url, options: nil)
+                }
+            }
+        }
+        return urls.count
+    }
+
     private static func ensureAuthorization() async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
